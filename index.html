@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Second-Order System Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0c1118;
+    --panel-top: #2a2d33;
+    --panel-bot: #1a1c20;
+    --panel-border: #3c4048;
+    --screen-bg: #040e1a;
+    --trace: #4d9eff;
+    --trace-glow: rgba(77,158,255,0.55);
+    --envelope: #ffb84d;
+    --target: #7c8ea3;
+    --text-primary: #ecf0f4;
+    --text-secondary: #8e98a2;
+    --undamped: #5fc8ff;
+    --under: #4d9eff;
+    --crit: #ffcc4d;
+    --over: #ff6f61;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0;
+    background:var(--bg);
+    color:var(--text-primary);
+    font-family:'IBM Plex Mono', monospace;
+    display:flex;
+    justify-content:center;
+    -webkit-font-smoothing:antialiased;
+  }
+  .bench{ width:100%; max-width:760px; padding:28px 18px 40px; }
+  .title-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:4px; flex-wrap:wrap; gap:6px; }
+  h1{ font-size:17px; font-weight:700; letter-spacing:0.02em; margin:0; }
+  .subtitle{ font-size:11.5px; color:var(--text-secondary); margin:0 0 20px; line-height:1.5; }
+  .eq{ color:var(--text-secondary); font-size:11px; white-space:nowrap; }
+
+  .panel{
+    background:linear-gradient(180deg, var(--panel-top), var(--panel-bot));
+    border:1px solid var(--panel-border);
+    border-radius:10px;
+    padding:16px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.04);
+    margin-bottom:16px;
+  }
+
+
+  .screen-wrap{
+    background:var(--screen-bg);
+    border-radius:8px;
+    border:1px solid #0a1a2e;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.6);
+    padding:8px;
+  }
+  .scope-canvas{ display:block; width:100%; height:300px; }
+  .scope-legend{
+    display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;
+    font-size:10px; color:var(--text-secondary); padding:6px 4px 0; letter-spacing:0.03em;
+  }
+  .scope-legend .k{ color: var(--trace); }
+  .scope-legend .e{ color: var(--envelope); }
+  .scope-legend .t{ color: var(--target); }
+
+  .controls{ display:grid; grid-template-columns: 1fr; gap:16px; }
+  .control-row{ display:grid; grid-template-columns: 78px 1fr 70px; align-items:center; gap:12px; }
+  .control-label{ font-size:13px; font-weight:600; }
+  .control-label small{ display:block; font-size:9.5px; font-weight:400; color:var(--text-secondary); margin-top:1px; }
+  .control-value{ text-align:right; font-size:13px; font-weight:600; color:var(--trace); font-variant-numeric: tabular-nums; }
+
+  input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:26px; background:transparent; cursor:pointer; }
+  input[type=range]::-webkit-slider-runnable-track{ height:4px; background: linear-gradient(90deg, #3a4350, #2a303a); border-radius:2px; }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:18px; height:18px; margin-top:-7px; border-radius:50%;
+    background: radial-gradient(circle at 35% 30%, #dfeeff, var(--trace) 60%, #1c4f8a);
+    border:1px solid #0e375c; box-shadow: 0 0 8px var(--trace-glow);
+  }
+  input[type=range]::-moz-range-track{ height:4px; background: linear-gradient(90deg, #3a4350, #2a303a); border-radius:2px; }
+  input[type=range]::-moz-range-thumb{
+    width:18px; height:18px; border-radius:50%;
+    background: radial-gradient(circle at 35% 30%, #dfeeff, var(--trace) 60%, #1c4f8a);
+    border:1px solid #0e375c; box-shadow: 0 0 8px var(--trace-glow);
+  }
+
+  .bottom-row{ display:flex; align-items:center; justify-content:space-between; margin-top:6px; gap:12px; flex-wrap:wrap; }
+
+  .regime-badge{
+    display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:6px;
+    font-weight:700; font-size:12.5px; letter-spacing:0.03em; border:1px solid transparent;
+    transition: color 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+  }
+  .dot{ width:8px; height:8px; border-radius:50%; flex:none; }
+
+  .readouts{
+    display:grid; grid-template-columns: repeat(2, 1fr); gap:10px 16px;
+    margin-top:14px; padding-top:14px; border-top:1px solid var(--panel-border);
+  }
+  @media (min-width:520px){ .readouts{ grid-template-columns: repeat(4, 1fr); } }
+  .readout{ display:flex; flex-direction:column; gap:2px; }
+  .readout .rlabel{ font-size:9.5px; color:var(--text-secondary); letter-spacing:0.03em; }
+  .readout .rvalue{ font-size:14px; font-weight:600; font-variant-numeric: tabular-nums; }
+
+  .actions{ display:flex; gap:10px; }
+  button{
+    font-family:inherit; font-size:11.5px; font-weight:600; letter-spacing:0.02em; color:var(--text-primary);
+    background:linear-gradient(180deg,#33373b,#222528); border:1px solid var(--panel-border); border-radius:6px;
+    padding:9px 14px; cursor:pointer; transition: transform 0.08s ease, border-color 0.15s ease;
+  }
+  button:hover{ border-color:#5a606a; }
+  button:active{ transform: translateY(1px); }
+
+  .note{ font-size:10.5px; color:var(--text-secondary); line-height:1.5; margin-top:14px; }
+
+  .regime-key{
+    display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:12px;
+    font-size:10px; color:var(--text-secondary);
+  }
+  .regime-key span.sw{ width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:5px; }
+  .panel-title{ font-size:12px; font-weight:700; letter-spacing:0.03em; margin-bottom:10px; }
+  .splane{ display:block; width:100%; height:210px; background:var(--screen-bg); border:1px solid #0a1a2e; border-radius:8px; box-shadow: inset 0 2px 10px rgba(0,0,0,0.6); }
+  .eqbox{ font-size:12px; line-height:1.75; margin-top:14px; }
+  .eqbox .lab{ font-size:9.5px; color:var(--text-secondary); letter-spacing:0.04em; margin-top:8px; text-transform:uppercase; }
+  .eqbox .num{ color:var(--trace); font-weight:600; }
+  .eqbox .pk{ display:inline-block; margin:2px 8px 2px 0; padding:1px 7px; border:1px solid var(--panel-border); border-radius:4px; font-size:10.5px; font-variant-numeric:tabular-nums; }
+  .scale-note{ font-size:10.5px; color:var(--envelope); margin-bottom:6px; letter-spacing:0.03em; }
+  .view-row{ display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button.on{ color:var(--trace); border-color:var(--trace); box-shadow:0 0 8px var(--trace-glow); }
+  .eqline{ margin-top:12px; padding-top:12px; border-top:1px solid var(--panel-border); }
+  .eqline .lab{ margin-top:0; }
+  #detailsPanel .eqbox{ margin-top:0; }
+  #detailsPanel .readouts{ margin-top:16px; }
+  .scope-canvas{ touch-action:pan-y; cursor:crosshair; }
+  .snapbar{ margin-top:12px; }
+  .snaprow{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .cursor-read{ font-size:11px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+  .cursor-read b{ color:var(--trace); font-weight:600; }
+  .snaplist{ display:grid; gap:8px; margin-top:10px; }
+  .snap{ border:1px solid var(--panel-border); border-radius:6px; padding:8px 10px; font-size:11px; line-height:1.6; background:rgba(0,0,0,0.18); }
+  .snap .sh{ font-weight:700; color:var(--trace); margin-bottom:2px; }
+  .snap .sd{ color:var(--text-secondary); }
+  .snap .num{ color:var(--text-primary); font-weight:600; }
+  .mrow{ padding:9px 0; border-top:1px solid var(--panel-border); }
+  .mrow:first-of-type{ border-top:none; }
+  .mn{ font-weight:700; font-size:12px; }
+  .mf{ color:var(--text-secondary); font-size:11px; }
+  .mv{ font-size:12px; }
+  .ms{ font-size:10.5px; margin-top:2px; }
+  .ms .ok{ color:var(--trace); } .ms .no{ color:var(--envelope); }
+  .markleg{ display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:8px; font-size:11px; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="bench">
+
+  <div class="title-row">
+    <h1>Second-Order System Bench</h1>
+    <span class="eq">G(s) = ω² / (s² + 2ζωs + ω²)</span>
+  </div>
+  <p class="subtitle">Unit step response of a standard second-order transfer function. Drag ζ down to 0 to see the undamped case, up past 1 to see overdamped.</p>
+
+  <div class="panel">
+    <div class="screen-wrap">
+      <canvas class="scope-canvas" id="scope"></canvas>
+      <div class="scope-legend">
+        <span><span class="k">■</span> c(t) — output</span>
+        <span><span class="e">■</span> envelope (ζ&lt;1 only)</span>
+        <span><span class="t">┈</span> setpoint = 1</span>
+        <span id="windowLabel">window: 10 s</span>
+      </div>
+    </div>
+    <div class="markleg" id="markLegend"></div>
+    <div class="snapbar">
+      <div class="snaprow">
+        <button id="snapBtn">📸 Snap this instant</button>
+        <button id="snapClear">Clear snaps</button>
+        <button id="markBtn">📍 Show parameter marks</button>
+        <span class="cursor-read" id="cursorRead"></span>
+      </div>
+      <div class="snaplist" id="snapList"></div>
+    </div>
+    <div class="eqbox eqline" id="eqLine"></div>
+  </div>
+
+  <div class="panel">
+    <div class="controls">
+      <div class="control-row">
+        <div class="control-label">ζ<small>damping ratio</small></div>
+        <input type="range" id="zetaSlider" min="0" max="2" step="0.01" value="0.15">
+        <div class="control-value" id="zetaVal">0.15</div>
+      </div>
+      <div class="control-row">
+        <div class="control-label">ω<small>rad/s, natural</small></div>
+        <input type="range" id="omegaSlider" min="0.5" max="10" step="0.1" value="4.0">
+        <div class="control-value" id="omegaVal">4.0</div>
+      </div>
+    </div>
+
+    <div class="bottom-row">
+      <div class="regime-badge" id="regimeBadge">
+        <span class="dot" id="regimeDot"></span>
+        <span id="regimeText">UNDERDAMPED</span>
+      </div>
+      <div class="actions">
+        <button id="releaseBtn">↺ Apply step again</button>
+      </div>
+    </div>
+
+    <div class="view-row">
+      <button id="btnPoles" aria-expanded="false">Show pole plot ▸</button>
+      <button id="btnDetails" aria-expanded="false">Show step response ▸</button>
+      <button id="btnMetrics" aria-expanded="false">Show performance metrics ▸</button>
+    </div>
+  </div>
+
+  <div class="panel" id="polesPanel" hidden>
+    <div class="panel-title">Pole plot (s-plane)</div>
+    <div class="scale-note" id="scaleNote"></div>
+    <canvas class="splane" id="splane"></canvas>
+  </div>
+
+  <div class="panel" id="detailsPanel" hidden>
+    <div class="panel-title">Step response</div>
+    <div class="eqbox" id="stepEq"></div>
+    <div class="readouts">
+      <div class="readout">
+        <span class="rlabel">ω_n (natural)</span>
+        <span class="rvalue" id="roOmega">4.00 rad/s</span>
+      </div>
+      <div class="readout">
+        <span class="rlabel">ω_d (damped)</span>
+        <span class="rvalue" id="roOmegaD">3.95 rad/s</span>
+      </div>
+      <div class="readout">
+        <span class="rlabel">peak overshoot</span>
+        <span class="rvalue" id="roOvershoot">62.1 %</span>
+      </div>
+      <div class="readout">
+        <span class="rlabel">settling time (2%)</span>
+        <span class="rvalue" id="roSettle">6.67 s</span>
+      </div>
+    </div>
+
+    <p class="note" id="explainer"></p>
+
+    <div class="regime-key">
+      <span><span class="sw" style="background:var(--undamped)"></span>ζ = 0 — undamped, oscillates forever</span>
+      <span><span class="sw" style="background:var(--under)"></span>0&lt;ζ&lt;1 — underdamped, decaying oscillation</span>
+      <span><span class="sw" style="background:var(--crit)"></span>ζ = 1 — critically damped, fastest no-overshoot</span>
+      <span><span class="sw" style="background:var(--over)"></span>ζ&gt;1 — overdamped, sluggish, no overshoot</span>
+    </div>
+  </div>
+
+  <div class="panel" id="metricsPanel" hidden>
+    <div class="panel-title">Performance metrics — rise, peak, overshoot, settling, steady state</div>
+    <div class="eqbox" id="metricsBox"></div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const zetaSlider = document.getElementById('zetaSlider');
+  const omegaSlider = document.getElementById('omegaSlider');
+  const zetaVal = document.getElementById('zetaVal');
+  const omegaVal = document.getElementById('omegaVal');
+  const regimeBadge = document.getElementById('regimeBadge');
+  const regimeDot = document.getElementById('regimeDot');
+  const regimeText = document.getElementById('regimeText');
+  const roOmega = document.getElementById('roOmega');
+  const roOmegaD = document.getElementById('roOmegaD');
+  const roOvershoot = document.getElementById('roOvershoot');
+  const roSettle = document.getElementById('roSettle');
+  const explainer = document.getElementById('explainer');
+  const releaseBtn = document.getElementById('releaseBtn');
+
+  const scopeCanvas = document.getElementById('scope');
+  const sCanvas = document.getElementById('splane');
+  const eqLine = document.getElementById('eqLine');
+  const polesPanel = document.getElementById('polesPanel');
+  const detailsPanel = document.getElementById('detailsPanel');
+  const btnPoles = document.getElementById('btnPoles');
+  const btnDetails = document.getElementById('btnDetails');
+  const metricsPanel = document.getElementById('metricsPanel');
+  const btnMetrics = document.getElementById('btnMetrics');
+  const metricsBox = document.getElementById('metricsBox');
+
+  let zeta = parseFloat(zetaSlider.value);
+  let omega = parseFloat(omegaSlider.value);
+
+  const WINDOW = 10;
+  let simTime = 0;
+  let lastTs = null;
+  let buffer = [];
+
+  function resize(canvas, cssHeight){
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width || canvas.parentElement.clientWidth;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+    canvas.style.height = cssHeight + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return {w, h: cssHeight};
+  }
+
+  let scopeDim, sDim;
+  function resizeAll(){
+    scopeDim = resize(scopeCanvas, 300);
+    sDim = resize(sCanvas, 210);
+  }
+  window.addEventListener('resize', () => { resizeAll(); drawSPlane(classify(zeta)); });
+
+  // Unit step response of G(s) = w^2 / (s^2 + 2*zeta*w*s + w^2)
+  function stepResponse(t, z, w){
+    if (t < 0) return 0;
+    if (z < 1e-6){
+      return 1 - Math.cos(w*t);
+    } else if (z < 0.999){
+      const wd = w*Math.sqrt(1 - z*z);
+      const theta = Math.acos(z);
+      return 1 - (1/Math.sqrt(1-z*z)) * Math.exp(-z*w*t) * Math.sin(wd*t + theta);
+    } else if (z <= 1.001){
+      return 1 - Math.exp(-w*t) * (1 + w*t);
+    } else {
+      const wd = w*Math.sqrt(z*z - 1);
+      const s1 = -z*w + wd;
+      const s2 = -z*w - wd;
+      return 1 + (w*w/(2*wd)) * (Math.exp(s1*t)/s1 - Math.exp(s2*t)/s2);
+    }
+  }
+
+  function envelopeUpper(t, z, w){
+    if (z >= 1) return null;
+    return 1 + Math.exp(-z*w*t) / Math.sqrt(1-z*z);
+  }
+  function envelopeLower(t, z, w){
+    if (z >= 1) return null;
+    return 1 - Math.exp(-z*w*t) / Math.sqrt(1-z*z);
+  }
+
+  function classify(z){
+    if (z < 0.005) return 'undamped';
+    if (z < 0.995) return 'under';
+    if (z <= 1.005) return 'crit';
+    return 'over';
+  }
+
+  function updateReadouts(){
+    const regime = classify(zeta);
+    roOmega.textContent = omega.toFixed(2) + ' rad/s';
+
+    if (regime === 'undamped'){
+      roOmegaD.textContent = omega.toFixed(2) + ' rad/s';
+      roOvershoot.textContent = '100 % (no decay)';
+      roSettle.textContent = 'never settles';
+      regimeText.textContent = 'UNDAMPED';
+      setBadge('var(--undamped)', 'rgba(95,200,255,0.35)', 'rgba(95,200,255,0.08)');
+      explainer.textContent = 'ζ = 0 — no energy dissipation. The output oscillates forever between 0 and 2 around the setpoint and never settles.';
+    } else if (regime === 'under'){
+      const wd = omega*Math.sqrt(1-zeta*zeta);
+      const overshoot = Math.exp(-zeta*Math.PI/Math.sqrt(1-zeta*zeta)) * 100;
+      const settle = 4/(zeta*omega);
+      roOmegaD.textContent = wd.toFixed(2) + ' rad/s';
+      roOvershoot.textContent = overshoot.toFixed(1) + ' %';
+      roSettle.textContent = settle.toFixed(2) + ' s';
+      regimeText.textContent = 'UNDERDAMPED';
+      setBadge('var(--under)', 'rgba(77,158,255,0.35)', 'rgba(77,158,255,0.08)');
+      explainer.textContent = 'ζ < 1 — the output overshoots the setpoint and rings, with the oscillation decaying inside the shrinking envelope.';
+    } else if (regime === 'crit'){
+      roOmegaD.textContent = '— (no oscillation)';
+      roOvershoot.textContent = '0 %';
+      roSettle.textContent = (5.8/omega).toFixed(2) + ' s';
+      regimeText.textContent = 'CRITICALLY DAMPED';
+      setBadge('var(--crit)', 'rgba(255,204,77,0.35)', 'rgba(255,204,77,0.08)');
+      explainer.textContent = 'ζ = 1 — the fastest approach to the setpoint with zero overshoot; any less damping starts to ring, any more slows it down.';
+    } else {
+      roOmegaD.textContent = '— (no oscillation)';
+      roOvershoot.textContent = '0 %';
+      const wd = omega*Math.sqrt(zeta*zeta-1);
+      const s1 = -zeta*omega + wd; // slower (dominant) pole, closer to 0
+      const settle = 4/Math.abs(s1);
+      roSettle.textContent = settle.toFixed(2) + ' s';
+      regimeText.textContent = 'OVERDAMPED';
+      setBadge('var(--over)', 'rgba(255,111,97,0.35)', 'rgba(255,111,97,0.08)');
+      explainer.textContent = 'ζ > 1 — too much damping to oscillate; the dominant (slower) pole controls a sluggish, overshoot-free approach to the setpoint.';
+    }
+    if (regime === 'crit' || regime === 'over') roSettle.textContent = metrics(zeta, omega).ts.toFixed(2) + ' s';
+    updateEquations(regime);
+    drawSPlane(regime);
+    updateMarkLegend();
+    if (!metricsPanel.hidden) renderMetrics(true);
+  }
+
+  function setBadge(color, borderColor, bg){
+    regimeBadge.style.color = color;
+    regimeBadge.style.borderColor = borderColor;
+    regimeBadge.style.background = bg;
+    regimeDot.style.background = color;
+    regimeDot.style.boxShadow = '0 0 6px ' + color;
+  }
+
+
+  const REGIME_COL = {undamped:'#5fc8ff', under:'#4d9eff', crit:'#ffcc4d', over:'#ff6f61'};
+  const sg = (x) => (x < 0 ? '− ' : '+ ') + Math.abs(x).toFixed(2);
+  const f2 = (x) => x.toFixed(2);
+
+  function poleList(regime){
+    if (regime === 'undamped') return [{re:0, im:omega}, {re:0, im:-omega}];
+    if (regime === 'under'){ const wd = omega*Math.sqrt(1-zeta*zeta); return [{re:-zeta*omega, im:wd}, {re:-zeta*omega, im:-wd}]; }
+    if (regime === 'crit') return [{re:-omega, im:0}, {re:-omega, im:0}];
+    const wd = omega*Math.sqrt(zeta*zeta-1);
+    return [{re:-zeta*omega+wd, im:0}, {re:-zeta*omega-wd, im:0}];
+  }
+
+  function peaksHTML(z){
+    const wd = omega*Math.sqrt(1-z*z), out = [];
+    for (let n=1; n<=60; n++){
+      const t = n*Math.PI/wd;
+      if (t > WINDOW) break;
+      const c = 1 + (n%2 ? 1 : -1)*Math.exp(-n*Math.PI*z/Math.sqrt(1-z*z));
+      out.push(`<span class="pk">n=${n} · t=${t.toFixed(2)} s · c=${c.toFixed(3)} ${n%2 ? '▲' : '▼'}</span>`);
+    }
+    if (!out.length) return 'none within the 10 s window';
+    return out.slice(0,12).join('') + (out.length > 12 ? `<span class="pk">… +${out.length-12} more</span>` : '');
+  }
+
+  function updateEquations(regime){
+    const N = (x) => `<span class="num">${x}</span>`;
+    const L = (t) => `<div class="lab">${t}</div>`;
+    let line = '', poles = '', steps = '';
+    if (regime === 'under' || regime === 'undamped'){
+      const z = regime === 'undamped' ? 0 : zeta;
+      const wd = omega*Math.sqrt(1-z*z), sig = z*omega, phi = Math.acos(z), amp = 1/Math.sqrt(1-z*z);
+      line = `c(t) = 1 − ${N(f2(amp))}·e<sup>${N('−'+f2(sig)+'t')}</sup>·sin(${N(f2(wd)+'t')} + ${N(f2(phi))})`;
+      poles = L('Poles') + `<div>s = −ζω ± jω√(1−ζ²) = −σ ± jω<sub>d</sub></div>
+        <div>= ${N(sig === 0 ? '0' : '−'+f2(sig))} ± j${N(f2(wd))} &nbsp;(σ = ζω = ${f2(sig)}, ω<sub>d</sub> = ${f2(wd)})</div>`;
+      steps = L('General form') + `<div>c(t) = 1 − (1/√(1−ζ²))·e<sup>−ζωt</sup>·sin(ω<sub>d</sub>t + φ),&nbsp; φ = cos⁻¹ζ</div>`
+        + L('Each oscillation (peak ▲ / trough ▼)')
+        + `<div>t<sub>n</sub> = nπ/ω<sub>d</sub>,&nbsp; c(t<sub>n</sub>) = 1 + (−1)<sup>n+1</sup>·e<sup>−nπζ/√(1−ζ²)</sup></div><div>${peaksHTML(z)}</div>`;
+    } else if (regime === 'crit'){
+      line = `c(t) = 1 − e<sup>${N('−'+f2(omega)+'t')}</sup>(1 + ${N(f2(omega)+'t')})`;
+      poles = L('Poles') + `<div>s = −ω (double, real) = ${N('−'+f2(omega))}</div>`;
+      steps = L('General form') + `<div>c(t) = 1 − e<sup>−ωt</sup>(1 + ωt)</div>` + L('Oscillations')
+        + `<div>None — poles are real, so the output creeps to 1 without crossing it.</div>`;
+    } else {
+      const wd = omega*Math.sqrt(zeta*zeta-1), s1 = -zeta*omega+wd, s2 = -zeta*omega-wd;
+      const A1 = omega*omega/(2*wd*s1), A2 = -omega*omega/(2*wd*s2);
+      line = `c(t) = 1 ${N(sg(A1))}·e<sup>${N(f2(s1)+'t')}</sup> ${N(sg(A2))}·e<sup>${N(f2(s2)+'t')}</sup>`;
+      poles = L('Poles') + `<div>s = −ζω ± ω√(ζ²−1)</div>
+        <div>s<sub>1</sub> = ${N(f2(s1))} (dominant, slow) &nbsp; s<sub>2</sub> = ${N(f2(s2))} (fast)</div>`;
+      steps = L('General form') + `<div>c(t) = 1 + (ω²/2ω<sub>d</sub>)(e<sup>s₁t</sup>/s<sub>1</sub> − e<sup>s₂t</sup>/s<sub>2</sub>)</div>` + L('Oscillations')
+        + `<div>None — both poles are real and negative.</div>`;
+    }
+    eqLine.innerHTML = poles + `<div class="lab">Current values</div><div>ζ = ${N(f2(zeta))} &nbsp; ω = ${N(omega.toFixed(1)+' rad/s')}</div>`;
+    document.getElementById('stepEq').innerHTML = L('Step response equation') + `<div>${line}</div>` + steps;
+  }
+
+    function drawSPlane(regime){
+    if (!sDim || polesPanel.hidden) return;
+    const {w,h} = sDim;
+    const ctx = sCanvas.getContext('2d');
+    ctx.clearRect(0,0,w,h);
+    const poles = poleList(regime), col = REGIME_COL[regime];
+    const maxRe = Math.max(omega, ...poles.map(p => Math.abs(p.re)));
+    const maxIm = Math.max(omega, ...poles.map(p => Math.abs(p.im)));
+    const x0 = w*0.85, y0 = h/2;
+    const k = Math.min((x0-24)/(maxRe*1.1), (y0-16)/(maxIm*1.15));  // px per rad/s
+    const raw = 40/k, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1,2,5,10].map(m => m*mag).find(v => v >= raw);
+
+    ctx.font = '9px "IBM Plex Mono", monospace';
+    ctx.lineWidth = 1;
+    for (let i=Math.ceil(-x0/k/step); i<=Math.floor((w-x0)/k/step); i++){
+      const px = x0 + i*step*k;
+      ctx.strokeStyle = 'rgba(77,158,255,0.12)';
+      ctx.beginPath(); ctx.moveTo(px,0); ctx.lineTo(px,h); ctx.stroke();
+      ctx.fillStyle = '#8e98a2'; ctx.textAlign = 'center';
+      ctx.fillText((i*step).toFixed(step < 1 ? 1 : 0), px, h-3);
+    }
+    for (let j=Math.ceil(-y0/k/step); j<=Math.floor(y0/k/step); j++){
+      const py = y0 - j*step*k;
+      ctx.strokeStyle = 'rgba(77,158,255,0.12)';
+      ctx.beginPath(); ctx.moveTo(0,py); ctx.lineTo(w,py); ctx.stroke();
+      if (j){ ctx.fillStyle = '#8e98a2'; ctx.textAlign = 'left'; ctx.fillText('j'+(j*step).toFixed(step < 1 ? 1 : 0), 3, py-2); }
+    }
+    ctx.strokeStyle = 'rgba(180,200,230,0.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0,y0); ctx.lineTo(w,y0); ctx.moveTo(x0,0); ctx.lineTo(x0,h); ctx.stroke();
+    ctx.fillStyle = '#8e98a2'; ctx.textAlign = 'right';
+    ctx.fillText('Re', w-4, y0-4); ctx.textAlign = 'left'; ctx.fillText('Im', x0+4, 10);
+    document.getElementById('scaleNote').textContent = 'Scale: 1 grid square = ' + step + ' rad/s  ·  dashed circle radius = ω = ' + omega.toFixed(1) + ' rad/s';
+
+    // |s| = ω circle
+    ctx.strokeStyle = 'rgba(255,184,77,0.55)'; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.arc(x0, y0, omega*k, 0, Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffb84d'; ctx.textAlign = 'center';
+    ctx.fillText('|s| = ω', x0 - omega*k, y0 + 12);
+
+    // radial line to upper pole
+    const up = poles[0];
+    if (up.im !== 0){
+      ctx.strokeStyle = 'rgba(124,142,163,0.7)'; ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x0+up.re*k, y0-up.im*k); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // poles as ×
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.shadowColor = col; ctx.shadowBlur = 6;
+    poles.forEach(p => {
+      const px = x0 + p.re*k, py = y0 - p.im*k;
+      ctx.beginPath(); ctx.moveTo(px-6,py-6); ctx.lineTo(px+6,py+6); ctx.moveTo(px+6,py-6); ctx.lineTo(px-6,py+6); ctx.stroke();
+    });
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ecf0f4';
+    poles.forEach((p,i) => {
+      if (regime === 'crit' && i === 1) return;
+      const px = x0 + p.re*k, py = y0 - p.im*k;
+      const above = p.im > 0 || (p.im === 0 && i === 0);
+      let txt = p.im !== 0 ? `${f2(p.re)} ${p.im>0?'+':'−'} j${f2(Math.abs(p.im))}` : (regime === 'crit' ? `${f2(p.re)} (double)` : f2(p.re));
+      ctx.textAlign = px > w-110 ? 'right' : 'left';
+      ctx.fillText(txt, px + (ctx.textAlign === 'left' ? 9 : -9), above ? py-9 : py+16);
+    });
+  }
+
+  function toggle(panel, btn, label){
+    panel.hidden = !panel.hidden;
+    btn.classList.toggle('on', !panel.hidden);
+    btn.setAttribute('aria-expanded', String(!panel.hidden));
+    btn.textContent = (panel.hidden ? 'Show ' : 'Hide ') + label + (panel.hidden ? ' ▸' : ' ▾');
+  }
+  btnPoles.addEventListener('click', () => {
+    toggle(polesPanel, btnPoles, 'pole plot');
+    if (!polesPanel.hidden){ resizeAll(); drawSPlane(classify(zeta)); }
+  });
+  btnMetrics.addEventListener('click', () => {
+    toggle(metricsPanel, btnMetrics, 'performance metrics');
+    if (!metricsPanel.hidden) renderMetrics(true);
+  });
+  btnDetails.addEventListener('click', () => toggle(detailsPanel, btnDetails, 'step response'));
+
+  zetaSlider.addEventListener('input', () => {
+    zeta = parseFloat(zetaSlider.value);
+    zetaVal.textContent = zeta.toFixed(2);
+    simTime = 0; buffer = []; resetCursor();
+    updateReadouts();
+  });
+  omegaSlider.addEventListener('input', () => {
+    omega = parseFloat(omegaSlider.value);
+    omegaVal.textContent = omega.toFixed(1);
+    simTime = 0; buffer = []; resetCursor();
+    updateReadouts();
+  });
+  releaseBtn.addEventListener('click', () => {
+    simTime = 0;
+    buffer = []; resetCursor();
+  });
+
+
+  // ---------- snapshots at an instant ----------
+  let cursorT = null, snaps = [], snapCount = 0, dragging = false;
+  const cursorRead = document.getElementById('cursorRead');
+  const snapList = document.getElementById('snapList');
+
+  function instant(t, z, w){
+    const c = stepResponse(t, z, w), h = 1e-3;
+    const v = (stepResponse(t+h, z, w) - c)/h;
+    return {c, err: c-1, v, dir: Math.abs(v) < 0.02 ? 'momentarily flat' : (v > 0 ? 'rising' : 'falling')};
+  }
+
+  function updateCursorRead(){
+    if (cursorT === null){
+      cursorRead.innerHTML = 'Click or drag on the graph to pick an instant';
+      if (!metricsPanel.hidden) renderMetrics();
+      return;
+    }
+    const i = instant(cursorT, zeta, omega);
+    if (!metricsPanel.hidden) renderMetrics();
+    cursorRead.innerHTML = `t = <b>${cursorT.toFixed(2)} s</b> · c(t) = <b>${i.c.toFixed(3)}</b> · error = <b>${i.err >= 0 ? '+' : '−'}${Math.abs(i.err).toFixed(3)}</b> · ${i.dir}`;
+  }
+
+  function resetCursor(){ cursorT = null; updateCursorRead(); }
+
+  function tFromEvent(e){
+    const r = scopeCanvas.getBoundingClientRect();
+    const pw = r.width - PAD.l - PAD.r;
+    return Math.max(0, Math.min(simTime, (e.clientX - r.left - PAD.l)/pw * WINDOW));
+  }
+  scopeCanvas.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    scopeCanvas.setPointerCapture(e.pointerId);
+    cursorT = tFromEvent(e); updateCursorRead();
+  });
+  scopeCanvas.addEventListener('pointermove', (e) => {
+    if (dragging){ cursorT = tFromEvent(e); updateCursorRead(); }
+  });
+  ['pointerup','pointercancel'].forEach(ev => scopeCanvas.addEventListener(ev, () => { dragging = false; }));
+
+  function snapText(sn){
+    const z = sn.zeta, w = sn.omega, reg = classify(z), i = instant(sn.t, z, w);
+    let poles, extra = '';
+    if (reg === 'undamped') poles = `±j${w.toFixed(2)}`;
+    else if (reg === 'under') poles = `−${(z*w).toFixed(2)} ± j${(w*Math.sqrt(1-z*z)).toFixed(2)}`;
+    else if (reg === 'crit') poles = `−${w.toFixed(2)} (double)`;
+    else { const wd = w*Math.sqrt(z*z-1); poles = `${(-z*w+wd).toFixed(2)}, ${(-z*w-wd).toFixed(2)}`; }
+    if (reg === 'undamped' || reg === 'under'){
+      const wd = w*Math.sqrt(1-z*z), n = Math.floor(sn.t*wd/Math.PI) + 1;
+      extra = `<div class="sd">envelope: ${envelopeLower(sn.t,z,w).toFixed(3)} … ${envelopeUpper(sn.t,z,w).toFixed(3)} · next extremum: n=${n} ${n%2 ? 'peak ▲' : 'trough ▼'} at t=${(n*Math.PI/wd).toFixed(2)} s</div>`;
+    }
+    return `<div class="sh">Snap ${sn.id} — t = ${sn.t.toFixed(2)} s</div>
+      <div>c(t) = <span class="num">${i.c.toFixed(3)}</span> · error = <span class="num">${i.err >= 0 ? '+' : '−'}${Math.abs(i.err).toFixed(3)}</span> (${(i.err*100).toFixed(1)} %) · ${i.dir}</div>
+      <div class="sd">ζ = ${z.toFixed(2)}, ω = ${w.toFixed(1)} rad/s · poles: ${poles}</div>${extra}${snapMetrics(sn)}`;
+  }
+
+  function renderSnaps(){
+    snapList.innerHTML = snaps.map(sn => `<div class="snap">${snapText(sn)}</div>`).join('');
+  }
+
+  document.getElementById('snapBtn').addEventListener('click', () => {
+    const t = cursorT !== null ? cursorT : simTime;
+    snaps.push({id: ++snapCount, t, zeta, omega});
+    if (snaps.length > 6) snaps.shift();
+    renderSnaps();
+  });
+  document.getElementById('snapClear').addEventListener('click', () => { snaps = []; renderSnaps(); });
+  updateCursorRead();
+
+
+  // ---------- performance metrics ----------
+  let lastMKey = '', lastMU = 0;
+  function solveLevel(z, w, level){
+    let lo = 0, hi = 1;
+    while (stepResponse(hi, z, w) < level && hi < 1e4) hi *= 2;
+    for (let i=0; i<60; i++){ const m = (lo+hi)/2; if (stepResponse(m, z, w) < level) lo = m; else hi = m; }
+    return (lo+hi)/2;
+  }
+  function metrics(z, w){
+    const reg = classify(z);
+    if (reg === 'undamped' || reg === 'under'){
+      const zz = reg === 'undamped' ? 0 : z, wd = w*Math.sqrt(1-zz*zz), phi = Math.acos(zz);
+      const Mp = Math.exp(-zz*Math.PI/Math.sqrt(1-zz*zz)), tr = (Math.PI-phi)/wd;
+      return {reg, zz, wd, phi, tr, trReach: tr, tp: Math.PI/wd, Mp, os: Mp*100, cmax: 1+Mp,
+              ts: reg === 'undamped' ? null : 4/(zz*w), ess: reg === 'undamped' ? null : 0};
+    }
+    const zz = reg === 'crit' ? 1 : z;
+    const t10 = solveLevel(zz, w, 0.1), t90 = solveLevel(zz, w, 0.9);
+    return {reg, zz, t10, tr: t90-t10, trReach: t90, tp: null, Mp: 0, os: 0, cmax: 1, ts: solveLevel(zz, w, 0.98), ess: 0};
+  }
+
+  function renderMetrics(force){
+    const T = cursorT !== null ? cursorT : simTime;
+    const key = zeta + '|' + omega + '|' + T.toFixed(2);
+    if (!force && key === lastMKey) return;
+    lastMKey = key;
+    const m = metrics(zeta, omega), i = instant(T, zeta, omega);
+    const N = (x) => `<span class="num">${x}</span>`;
+    const st = (ok, yes, no) => `<span class="${ok ? 'ok' : 'no'}">${ok ? yes : no}</span>`;
+    const row = (name, formula, sub, status) =>
+      `<div class="mrow"><div class="mn">${name}</div><div class="mf">${formula}</div><div class="mv">${sub}</div>${status ? `<div class="ms">${status}</div>` : ''}</div>`;
+    const errNow = `e(t) = 1 − c(t) = ${(i.err >= 0 ? '+' : '−') + Math.abs(i.err).toFixed(3)}`;
+    const beyond = (t) => t > WINDOW ? ' (beyond the 10 s window)' : '';
+    let rows = '';
+    if (m.reg === 'under' || m.reg === 'undamped'){
+      rows += row('Rise time t<sub>r</sub> (0→100 %)', 't<sub>r</sub> = (π − φ)/ω<sub>d</sub>, &nbsp;φ = cos⁻¹ζ',
+        `= (π − ${f2(m.phi)})/${f2(m.wd)} = ${N(m.tr.toFixed(3)+' s')}`, st(T >= m.tr, '✓ reached', 'not yet reached'));
+      rows += row('Peak time t<sub>p</sub>', 't<sub>p</sub> = π/ω<sub>d</sub>',
+        `= π/${f2(m.wd)} = ${N(m.tp.toFixed(3)+' s')}`, st(T >= m.tp, '✓ first peak already passed', 'first peak not yet reached'));
+      rows += row('Maximum overshoot M<sub>p</sub>', 'M<sub>p</sub> = e<sup>−ζπ/√(1−ζ²)</sup>',
+        `= e<sup>−${f2(m.zz)}·π/√(1−${f2(m.zz)}²)</sup> = ${N(m.Mp.toFixed(4))} &nbsp; (c<sub>max</sub> = 1 + M<sub>p</sub> = ${N(m.cmax.toFixed(3))})`, '');
+      rows += row('Percent overshoot %OS', '%OS = 100·M<sub>p</sub>', `= ${N(m.os.toFixed(2)+' %')}`, '');
+      rows += m.ts === null
+        ? row('Settling time t<sub>s</sub> (2 %)', 't<sub>s</sub> ≈ 4/(ζω)', `ζ = 0 → ${N('never settles')}`, st(false, '', 'oscillates forever, ' + errNow))
+        : row('Settling time t<sub>s</sub> (2 %)', 't<sub>s</sub> ≈ 4/(ζω)', `= 4/(${f2(m.zz)}·${f2(omega)}) = ${N(m.ts.toFixed(3)+' s')}${beyond(m.ts)}`,
+            st(T >= m.ts, '✓ settled inside the ±2 % band', 'still settling — ' + errNow));
+      rows += m.ess === null
+        ? row('Steady-state error e<sub>ss</sub>', 'e<sub>ss</sub> = lim (1 − c(t))', `${N('undefined')} — the output never converges`, errNow)
+        : row('Steady-state error e<sub>ss</sub>', 'e<sub>ss</sub> = lim<sub>t→∞</sub>(1 − c(t)) = 1 − G(0) = 1 − ω²/ω²', `= ${N('0')}`, errNow + ' → 0');
+    } else {
+      rows += row('Rise time t<sub>r</sub> (10→90 %)', 'solve c(t<sub>1</sub>) = 0.1 and c(t<sub>2</sub>) = 0.9, &nbsp;t<sub>r</sub> = t<sub>2</sub> − t<sub>1</sub>' + (m.reg === 'crit' ? ' &nbsp;(≈ 3.36/ω)' : ''),
+        `= ${N(m.tr.toFixed(3)+' s')}`, st(T >= m.trReach, '✓ reached 90 %', 'not yet at 90 %'));
+      rows += row('Peak time t<sub>p</sub>', 'no overshoot, so there is no peak', N('none'), '');
+      rows += row('Maximum overshoot M<sub>p</sub>', 'M<sub>p</sub> = 0 for ζ ≥ 1', `= ${N('0')} &nbsp; (c never exceeds 1)`, '');
+      rows += row('Percent overshoot %OS', '%OS = 100·M<sub>p</sub>', `= ${N('0 %')}`, '');
+      rows += row('Settling time t<sub>s</sub> (2 %)', 'solve c(t<sub>s</sub>) = 0.98' + (m.reg === 'crit' ? ' &nbsp;(≈ 5.83/ω)' : ''),
+        `= ${N(m.ts.toFixed(3)+' s')}${beyond(m.ts)}`, st(T >= m.ts, '✓ settled inside the ±2 % band', 'still settling — ' + errNow));
+      rows += row('Steady-state error e<sub>ss</sub>', 'e<sub>ss</sub> = lim<sub>t→∞</sub>(1 − c(t)) = 1 − G(0) = 1 − ω²/ω²', `= ${N('0')}`, errNow + ' → 0');
+    }
+    metricsBox.innerHTML = `<div class="lab">Evaluated at ζ = ${f2(zeta)}, ω = ${omega.toFixed(1)} rad/s, instant t = ${N(T.toFixed(2)+' s')}</div>
+      <div class="sd" style="color:var(--text-secondary);font-size:10.5px">Values come from the formulas for the current ζ and ω; the status lines compare them with the instant you picked on the graph (or the present moment).</div>` + rows;
+  }
+
+  function snapMetrics(sn){
+    const z = sn.zeta, w = sn.omega, m = metrics(z, w), i = instant(sn.t, z, w), T = sn.t;
+    const sec = (x) => x === null ? '—' : x.toFixed(2) + ' s';
+    const tick = (ok) => ok ? '✓' : '✗';
+    return `<div class="sd">t<sub>r</sub> = ${sec(m.tr)} · t<sub>p</sub> = ${sec(m.tp)} · M<sub>p</sub> = ${m.Mp.toFixed(3)} (${m.os.toFixed(1)} %) · t<sub>s</sub> = ${m.ts === null ? 'never' : sec(m.ts)} · e<sub>ss</sub> = ${m.ess === null ? 'undefined' : '0'}</div>
+      <div class="sd">at this instant: rise ${tick(T >= m.trReach)} · peak ${m.tp === null ? 'n/a' : tick(T >= m.tp)} · settled ${m.ts === null ? '✗' : tick(T >= m.ts)}</div>`;
+  }
+
+
+  // ---------- parameter marks on the graph ----------
+  const MCOL = {tr:'#c98bb5', tp:'#c9ad62', mp:'#c4736b', ts:'#9fb0c2', ess:'#8793a0'};
+  let marksOn = false, mCache = {key:'', m:null};
+  function getMetrics(){
+    const k = zeta + '|' + omega;
+    if (mCache.key !== k) mCache = {key:k, m: metrics(zeta, omega)};
+    return mCache.m;
+  }
+
+  function updateMarkLegend(){
+    const el = document.getElementById('markLegend');
+    if (!marksOn){ el.innerHTML = ''; return; }
+    const m = getMetrics(), c = (col, h) => `<span style="color:${col}">${h}</span>`;
+    const osc = m.tp !== null;
+    el.innerHTML = [
+      c(MCOL.tr, `t<sub>r</sub>${osc ? '' : ' (10→90 %)'} = ${m.tr.toFixed(2)} s`),
+      osc ? c(MCOL.tp, `t<sub>p</sub> = ${m.tp.toFixed(2)} s`) : c(MCOL.tp, 't<sub>p</sub> = none'),
+      c(MCOL.mp, `M<sub>p</sub> = ${m.Mp.toFixed(3)} (${m.os.toFixed(1)} %)`),
+      c(MCOL.ts, `t<sub>s</sub> = ${m.ts === null ? 'never' : m.ts.toFixed(2) + ' s'}`),
+      c(MCOL.ess, `e<sub>ss</sub> = ${m.ess === null ? 'undefined' : '0'}`)
+    ].join('');
+  }
+
+  function drawParams(ctx, xToPx, yToPx, w, h){
+    if (!marksOn) return;
+    const m = getMetrics(), osc = m.tp !== null;
+    ctx.save();
+    ctx.font = '11px "IBM Plex Mono", monospace';
+
+    // text with a dark outline so it stays readable over the curve and grid
+    const label = (txt, x, y, col, align) => {
+      ctx.textAlign = align || 'left';
+      ctx.lineWidth = 3; ctx.strokeStyle = '#040e1a'; ctx.strokeText(txt, x, y);
+      ctx.fillStyle = col; ctx.fillText(txt, x, y);
+    };
+
+    // ±2 % settling band + setpoint label on the right
+    const yHi = yToPx(1.02), yLo = yToPx(0.98);
+    ctx.fillStyle = 'rgba(159,176,194,0.16)';
+    ctx.fillRect(0, yHi, w, yLo - yHi);
+    label('setpoint = 1', w-6, yHi-5, '#8793a0', 'right');
+    label('±2 % band', w-6, yLo+13, MCOL.ts, 'right');
+
+    // drop line from a point on the curve down to the time axis
+    const drop = (t, v, col, txt) => {
+      if (t > simTime) return null;
+      const px = xToPx(t), py = yToPx(v);
+      ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.setLineDash([4,3]);
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, h); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.strokeStyle = '#040e1a'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      if (txt) label(txt, px+4, h-6, col, 'left');
+      return px;
+    };
+
+    // rise time
+    if (osc) drop(m.tr, 1, MCOL.tr, 'tr');
+    else { drop(m.t10, 0.1, MCOL.tr, ''); drop(m.trReach, 0.9, MCOL.tr, 'tr'); }
+
+    // peak time + maximum overshoot
+    if (osc){
+      const px = drop(m.tp, m.cmax, MCOL.tp, 'tp');
+      if (px !== null){
+        const y1 = yToPx(1), y2 = yToPx(m.cmax), bx = px + 10;
+        ctx.strokeStyle = MCOL.mp; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(bx, y1); ctx.lineTo(bx, y2);
+        ctx.moveTo(bx-4, y1); ctx.lineTo(bx+4, y1); ctx.moveTo(bx-4, y2); ctx.lineTo(bx+4, y2); ctx.stroke();
+        label('Mp = ' + m.Mp.toFixed(2), bx+8, (y1+y2)/2 + 4, MCOL.mp, 'left');
+      }
+    }
+
+    // settling time
+    if (m.ts !== null && m.ts <= WINDOW) drop(m.ts, 1, MCOL.ts, 'ts');
+
+    // steady-state error, shown once the run reaches the end
+    if (simTime >= WINDOW*0.99)
+      label(m.ess === null ? 'ess: undefined' : 'ess = 0', w-6, yLo+27, MCOL.ess, 'right');
+    ctx.restore();
+  }
+
+    document.getElementById('markBtn').addEventListener('click', (e) => {
+    marksOn = !marksOn;
+    e.currentTarget.classList.toggle('on', marksOn);
+    e.currentTarget.textContent = marksOn ? '📍 Hide parameter marks' : '📍 Show parameter marks';
+    updateMarkLegend();
+  });
+
+  function drawMarks(ctx, xToPx, yToPx, h){
+    const mark = (t, label, solid) => {
+      const px = xToPx(t), py = yToPx(stepResponse(t, zeta, omega));
+      ctx.strokeStyle = 'rgba(234,243,255,0.75)'; ctx.lineWidth = 1;
+      ctx.setLineDash(solid ? [] : [3,3]);
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#eaf3ff';
+      ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI*2); ctx.fill();
+      if (label){ ctx.font = '10px "IBM Plex Mono", monospace'; ctx.textAlign = 'left'; ctx.fillText(label, px+4, 12); }
+    };
+    snaps.forEach(sn => { if (sn.zeta === zeta && sn.omega === omega && sn.t <= simTime) mark(sn.t, 'S'+sn.id, false); });
+    if (cursorT !== null && cursorT <= simTime) mark(cursorT, '', true);
+  }
+
+  const PAD = {l:52, r:18, t:12, b:42};
+
+  function drawAxes(ctx, xToPx, yToPx, w, h, tMin, tMax){
+    ctx.save();
+    ctx.strokeStyle = 'rgba(200,215,235,0.75)';
+    ctx.fillStyle = '#b8c4d2';
+    ctx.lineWidth = 1.2;
+    ctx.font = '10px "IBM Plex Mono", monospace';
+
+    // axis lines (left = y axis, bottom = x axis)
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,h); ctx.lineTo(w,h); ctx.stroke();
+
+    // x ticks: every second
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (let t = Math.ceil(tMin); t <= tMax; t++){
+      const px = xToPx(t);
+      ctx.beginPath(); ctx.moveTo(px,h); ctx.lineTo(px,h+5); ctx.stroke();
+      ctx.fillText(String(t), px, h+8);
+    }
+    // y ticks: every 0.5
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let v = 0; v <= 2.001; v += 0.5){
+      const py = yToPx(v);
+      ctx.beginPath(); ctx.moveTo(0,py); ctx.lineTo(-5,py); ctx.stroke();
+      ctx.fillText(v.toFixed(1), -8, py);
+    }
+
+    // axis titles
+    ctx.fillStyle = '#dfeeff';
+    ctx.font = '11px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText('Time, t (seconds)', w/2, h+36);
+    ctx.save();
+    ctx.translate(-40, h/2); ctx.rotate(-Math.PI/2);
+    ctx.fillText('Output, c(t)', 0, 0);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawScope(){
+    const W = scopeDim.w, H = scopeDim.h;
+    const w = W - PAD.l - PAD.r, h = H - PAD.t - PAD.b;   // plot area
+    const ctx = scopeCanvas.getContext('2d');
+    ctx.clearRect(0,0,W,H);
+    ctx.save();
+    ctx.translate(PAD.l, PAD.t);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0,0,w,h); ctx.clip();
+
+    const tMin = Math.max(0, simTime - WINDOW);
+    const tMax = Math.max(WINDOW, simTime);
+    const xToPx = (t) => ((t - tMin) / (tMax - tMin)) * w;
+    const yTop = 2.2, yBot = -0.3; // c ranges roughly 0..2 for oscillatory cases
+    const yToPx = (v) => h - ((v - yBot) / (yTop - yBot)) * h;
+
+    // grid
+    for(let gx=Math.ceil(tMin); gx<=tMax; gx++){
+      const px = xToPx(gx);
+      ctx.strokeStyle = (gx % 5 === 0) ? 'rgba(77,158,255,0.22)' : 'rgba(77,158,255,0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+    }
+    for(let gy=0; gy<=2; gy+=0.25){
+      const py = yToPx(gy);
+      ctx.strokeStyle = 'rgba(77,158,255,0.10)';
+      ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+    }
+
+    // setpoint line at c=1
+    ctx.strokeStyle = 'rgba(124,142,163,0.55)';
+    ctx.setLineDash([5,4]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    const py1 = yToPx(1);
+    ctx.moveTo(0, py1); ctx.lineTo(w, py1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // envelope (underdamped/undamped only)
+    if (zeta < 1){
+      ctx.strokeStyle = '#ffb84d';
+      ctx.setLineDash([4,4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      let started = false;
+      for(let px=0; px<=w; px+=4){
+        const t = tMin + (px/w)*(tMax-tMin);
+        if (t < 0) continue;
+        const v = envelopeUpper(t, zeta, omega);
+        const py = yToPx(v);
+        if(!started){ ctx.moveTo(px,py); started=true; } else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      started = false;
+      for(let px=0; px<=w; px+=4){
+        const t = tMin + (px/w)*(tMax-tMin);
+        if (t < 0) continue;
+        const v = envelopeLower(t, zeta, omega);
+        const py = yToPx(v);
+        if(!started){ ctx.moveTo(px,py); started=true; } else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // trace
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#4d9eff';
+    ctx.shadowColor = 'rgba(77,158,255,0.65)';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    let started = false;
+    for(const pt of buffer){
+      const px = xToPx(pt.t);
+      const py = yToPx(pt.c);
+      if(!started){ ctx.moveTo(px,py); started=true; } else ctx.lineTo(px,py);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    if (buffer.length){
+      const last = buffer[buffer.length-1];
+      ctx.fillStyle = '#eaf3ff';
+      ctx.beginPath();
+      ctx.arc(xToPx(last.t), yToPx(last.c), 3.2, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    drawParams(ctx, xToPx, yToPx, w, h);
+    drawMarks(ctx, xToPx, yToPx, h);
+    ctx.restore();                       // end clip
+    drawAxes(ctx, xToPx, yToPx, w, h, tMin, tMax);
+    ctx.restore();                       // end translate
+  }
+
+  function frame(ts){
+    if (lastTs === null) lastTs = ts;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (simTime < WINDOW){
+      simTime = Math.min(WINDOW, simTime + dt);
+      buffer.push({t: simTime, c: stepResponse(simTime, zeta, omega)});
+    }
+
+    drawScope();
+    if (!metricsPanel.hidden && ts - lastMU > 100){ lastMU = ts; renderMetrics(); }
+
+    requestAnimationFrame(frame);
+  }
+
+  resizeAll();
+  updateReadouts();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
